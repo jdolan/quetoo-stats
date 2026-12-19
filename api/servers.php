@@ -16,6 +16,7 @@
  *     "port":        1998,
  *     "hostname":    "Quetoo.org Official - US East",
  *     "map":         "dm_quetoo",
+ *     "scenario":    "",
  *     "game":        "default",
  *     "gameplay":    "deathmatch",
  *     "num_clients": 3,
@@ -104,6 +105,7 @@ function parse_status_response(string $response, string $fallback_ip): ?array {
 
   $hostname    = $info['sv_hostname']    ?? $fallback_ip;
   $map         = $info['sv_map']         ?? '';
+  $scenario    = $info['sv_scenario']    ?? '';
   $gameplay    = $info['g_gameplay']     ?? '';
   $game        = $info['gameName']       ?? '';
   $num_clients = count($players);
@@ -113,6 +115,7 @@ function parse_status_response(string $response, string $fallback_ip): ?array {
   return [
     'hostname'    => $hostname,
     'map'         => $map,
+    'scenario'    => $scenario,
     'game'        => $game,
     'gameplay'    => $gameplay,
     'num_clients' => $num_clients,
