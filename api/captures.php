@@ -52,8 +52,8 @@ $pdo = db_connect();
 $match_id = uuid4();
 
 $stmt = $pdo->prepare(
-  'INSERT INTO captures (match_id, server_ip, server_port, server_hostname, level, player, player_guid, player_ai, team, `time`)
-   VALUES (:match_id, :server_ip, :server_port, :server_hostname, :level, :player, :player_guid, :player_ai, :team, :time)'
+  'INSERT INTO captures (match_id, server_ip, server_port, server_hostname, product, level, player, player_guid, player_ai, team, `time`)
+   VALUES (:match_id, :server_ip, :server_port, :server_hostname, :product, :level, :player, :player_guid, :player_ai, :team, :time)'
 );
 
 $pdo->beginTransaction();
@@ -61,6 +61,7 @@ $pdo->beginTransaction();
 $server_ip = $_SERVER['REMOTE_ADDR'] ?? null;
 $server_port = reported_port();
 $server_hostname = server_hostname($server_ip, reported_hostname());
+$product = reported_product();
 $inserted  = 0;
 
 try {
@@ -76,6 +77,7 @@ try {
       ':server_ip'       => $server_ip,
       ':server_port'     => $server_port,
       ':server_hostname' => $server_hostname,
+      ':product'         => $product,
       ':level'           => substr($c['level'],       0, 64),
       ':player'          => substr($c['player'],      0, 64),
       ':player_guid'     => hash_guid($c['player_guid']),

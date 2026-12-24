@@ -5,6 +5,8 @@
  * Global leaderboard — counts frags grouped by player GUID, ordered by frags desc.
  *
  * Query parameters:
+ *   product string   The product whose events to count (default "quetoo"); "aces" is the
+ *                    other. Weapon and mod mean what that product's game says they mean.
  *   match_id string   Filter to a specific match UUID (returned by POST /api/frags)
  *   from    string   Start date (YYYY-MM-DD, inclusive)
  *   to      string   End date   (YYYY-MM-DD, inclusive)
@@ -25,6 +27,7 @@
  */
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/common.php';
 
 header('Content-Type: application/json');
 
@@ -47,8 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
  */
 function build_filters(array $get, string $ai_side = 'target', string $prefix = '', string $always_human_side = ''): array {
   $get    = apply_default_date_window($get);
-  $where  = [];
-  $params = [];
+  $where  = ["product = :{$prefix}product"];
+  $params = [":{$prefix}product" => product_name($get['product'] ?? null)];
 
   if (!empty($get['match_id'])) {
     // Validate UUID v4 format before using as a filter
@@ -154,8 +157,8 @@ function player_names_sql(): string {
 }
 
 /**
- * Returns a subquery that maps player GUIDs to total time played in seconds,
- * derived from attacker-side frag windows.
+ * Returns a subquery that maps player GUIDs to total time played in seconds, in
+ * the product bound to :t_product, derived from attacker-side frag windows.
  */
 function time_played_sql(): string {
   return "
@@ -164,7 +167,8 @@ function time_played_sql(): string {
       SELECT attacker_guid AS player_guid,
              MAX(`time`) - MIN(`time`) AS duration
       FROM frags
-      WHERE match_id IS NOT NULL
+      WHERE product = :t_product
+        AND match_id IS NOT NULL
         AND `time` IS NOT NULL
         AND attacker_ai = 0
       GROUP BY match_id, attacker_guid, attacker, attacker_ai, level
@@ -185,8 +189,8 @@ function limit_param(array $get): int {
  */
 function build_capture_filters(array $get, string $prefix = ''): array {
   $get    = apply_default_date_window($get);
-  $where  = [];
-  $params = [];
+  $where  = ["product = :{$prefix}product"];
+  $params = [":{$prefix}product" => product_name($get['product'] ?? null)];
 
   if (!empty($get['match_id'])) {
     if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $get['match_id'])) {
@@ -323,7 +327,8 @@ function global_leaderboard(PDO $pdo, array $get): void {
     ORDER BY $order_expr
     LIMIT $limit
   ");
-  $stmt->execute(array_merge($kills_params, $deaths_params, $cap_params, $name_params));
+  $time_params = [':t_product' => product_name($get['product'] ?? null)];
+  $stmt->execute(array_merge($kills_params, $deaths_params, $cap_params, $time_params, $name_params));
   echo json_encode($stmt->fetchAll());
 }
 
@@ -435,7 +440,7 @@ function player_stats(PDO $pdo, string $guid, array $get): void {
     ) t
     WHERE t.player_guid = :guid
   ");
-  $stmt->execute([':guid' => $guid]);
+  $stmt->execute([':guid' => $guid, ':t_product' => product_name($get['product'] ?? null)]);
   $time_played = (int) $stmt->fetchColumn();
 
   // Rank: consistent with leaderboard — suicides excluded from kill counts,
@@ -491,11 +496,11 @@ function player_stats(PDO $pdo, string $guid, array $get): void {
   $stmt = $pdo->prepare("
     SELECT attacker AS name, COUNT(*) AS frags, MAX(ts) AS last_seen
     FROM frags
-    WHERE attacker_guid = :alias_guid AND attacker_ai = 0
+    WHERE product = :alias_product AND attacker_guid = :alias_guid AND attacker_ai = 0
     GROUP BY attacker
     ORDER BY frags DESC
   ");
-  $stmt->execute([':alias_guid' => $guid]);
+  $stmt->execute([':alias_guid' => $guid, ':alias_product' => product_name($get['product'] ?? null)]);
   $aliases = $stmt->fetchAll();
 
   // Captures — total and by level

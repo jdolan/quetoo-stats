@@ -207,6 +207,28 @@ function reported_hostname(): ?string {
 }
 
 /**
+ * @brief The product of a server too old to name one, and of a request that asks for none.
+ */
+define('DEFAULT_PRODUCT', 'quetoo');
+
+/**
+ * @brief Returns a product's name as it is stored and compared: lowercase letters, digits, hyphens and
+ * underscores, 32 at most. Anything else is the default product's.
+ */
+function product_name(?string $value): string {
+  $value = strtolower(trim((string) $value));
+  return preg_match('/^[a-z0-9_-]{1,32}$/', $value) ? $value : DEFAULT_PRODUCT;
+}
+
+/**
+ * @brief Reads the `X-Quetoo-Product` header, by which a dedicated server names the product that its game
+ * module belongs to, e.g. "quetoo" or "aces".
+ */
+function reported_product(): string {
+  return product_name($_SERVER['HTTP_X_QUETOO_PRODUCT'] ?? null);
+}
+
+/**
  * @brief Returns the display hostname for a server IP.
  *
  * Priority: SERVER_HOSTNAMES config override > self-reported X-Quetoo-Hostname

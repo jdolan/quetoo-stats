@@ -5,6 +5,9 @@
  * Returns the distinct server hostnames and map names present in the frags
  * table, for use in populating filter dropdowns on the stats UI.
  *
+ * Query parameters:
+ *   product string  The product whose servers and maps to list (default "quetoo")
+ *
  * Response:
  * {
  *   "servers": ["giblets.quetoo.org", ...],
@@ -13,6 +16,7 @@
  */
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/common.php';
 
 header('Content-Type: application/json');
 
@@ -23,16 +27,22 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 $pdo = db_connect();
+$product = product_name($_GET['product'] ?? null);
 
-$servers = $pdo->query(
+$stmt = $pdo->prepare(
   "SELECT DISTINCT server_hostname FROM frags
-   WHERE server_hostname IS NOT NULL AND server_hostname != ''
+   WHERE product = :product AND server_hostname IS NOT NULL AND server_hostname != ''
    ORDER BY server_hostname"
-)->fetchAll(PDO::FETCH_COLUMN);
+);
+$stmt->execute([':product' => $product]);
+$servers = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-$levels = $pdo->query(
+$stmt = $pdo->prepare(
   "SELECT DISTINCT level FROM frags
+   WHERE product = :product
    ORDER BY level"
-)->fetchAll(PDO::FETCH_COLUMN);
+);
+$stmt->execute([':product' => $product]);
+$levels = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
 echo json_encode(['servers' => array_values($servers), 'levels' => array_values($levels)]);

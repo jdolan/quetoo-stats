@@ -83,6 +83,20 @@ Nothing prunes the `sessions` table today, by decision. There is also no way to 
 request from it: the client token rotates every UTC day before it is ever sent, so no stable key
 identifies a person. Do not offer a deletion path that cannot be honoured.
 
+### Every event belongs to a product, and no query may cross them
+
+`product` says whose event a row is: `quetoo`, or `aces` for Aces: Wind in the Wires, which posts
+through the same game code. `mod` is an enum of the product's own game module, and `weapon` a name
+of its own, so the same `mod` means a different death in each. A query on `frags`, `captures` or
+`matches` that leaves `product` out adds the two together without an error, and reads as plausible.
+`build_filters()` and `build_capture_filters()` put it in first; a query written without them MUST
+name it itself. The one exception is `player_names_sql()`: a player has one name, whichever they
+play.
+
+A server names its product in the `X-Quetoo-Product` header, and a request asks for one with
+`?product=`. Either without one means `quetoo`, as every server and client older than the header
+is Quetoo's.
+
 ### Suicides count as deaths, not as kills
 
 `attacker_guid = target_guid` rows are real and are stored. A kill or frag query MUST use

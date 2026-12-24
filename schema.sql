@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS frags (
   server_ip       VARCHAR(45)          NULL,
   server_port     SMALLINT UNSIGNED    NULL,
   server_hostname VARCHAR(255)         NULL,
+  product         VARCHAR(32)      NOT NULL DEFAULT 'quetoo',
   level           VARCHAR(64)      NOT NULL,
   attacker      VARCHAR(64)      NOT NULL,
   attacker_guid CHAR(64)         NOT NULL,
@@ -32,7 +33,8 @@ CREATE TABLE IF NOT EXISTS frags (
   INDEX idx_server_ip     (server_ip),
   INDEX idx_server_host   (server_hostname),
   INDEX idx_ts            (ts),
-  INDEX idx_time          (`time`)
+  INDEX idx_time          (`time`),
+  INDEX idx_product_time  (product, `time`)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS captures (
@@ -42,6 +44,7 @@ CREATE TABLE IF NOT EXISTS captures (
   server_ip       VARCHAR(45)          NULL,
   server_port     SMALLINT UNSIGNED    NULL,
   server_hostname VARCHAR(255)         NULL,
+  product         VARCHAR(32)      NOT NULL DEFAULT 'quetoo',
   level           VARCHAR(64)      NOT NULL,
   player          VARCHAR(64)      NOT NULL,
   player_guid     CHAR(64)         NOT NULL,
@@ -55,7 +58,8 @@ CREATE TABLE IF NOT EXISTS captures (
   INDEX idx_level       (level),
   INDEX idx_server_ip   (server_ip),
   INDEX idx_ts          (ts),
-  INDEX idx_time        (`time`)
+  INDEX idx_time        (`time`),
+  INDEX idx_product_time (product, `time`)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS matches (
@@ -65,6 +69,7 @@ CREATE TABLE IF NOT EXISTS matches (
   server_ip       VARCHAR(45)          NULL,
   server_port     SMALLINT UNSIGNED    NULL,
   server_hostname VARCHAR(255)         NULL,
+  product         VARCHAR(32)      NOT NULL DEFAULT 'quetoo',
   level           VARCHAR(64)      NOT NULL,
   player          VARCHAR(64)      NOT NULL,
   player_guid     CHAR(64)         NOT NULL,
@@ -76,7 +81,8 @@ CREATE TABLE IF NOT EXISTS matches (
   INDEX idx_player_guid (player_guid),
   INDEX idx_level       (level),
   INDEX idx_server_ip   (server_ip),
-  INDEX idx_ts          (ts)
+  INDEX idx_ts          (ts),
+  INDEX idx_product     (product)
 ) ENGINE=InnoDB;
 
 -- One row per client session. The client posts twice: once at startup with
