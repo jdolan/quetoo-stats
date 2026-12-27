@@ -1,6 +1,6 @@
 <?php
 /**
- * CLI-only tool: merge frags/captures/matches history from one GUID onto
+ * CLI-only tool: merge frags/captures/matches/results history from one GUID onto
  * another.
  *
  * Used when a player loses their quetoo.cfg (and thus their `guid` cvar),
@@ -22,7 +22,7 @@
  *   php maintenance/merge_guid.php --old=<guid-or-hash> --new=<guid-or-hash> [--confirm] [--note="..."]
  *
  * --find performs a case-insensitive substring search (SQL LIKE %term%)
- * over attacker/target/player names across frags, captures, and matches.
+ * over attacker/target/player names across frags, captures, matches, and results.
  * Player names may contain Quake color escapes (e.g. "^1j^9dolan"), so
  * search on a plain substring like "dolan" rather than the exact decorated
  * name. Results are grouped by GUID hash with sample names, per-table row
@@ -49,6 +49,7 @@ const GUID_TABLES = [
   'frags'    => ['attacker_guid' => 'attacker', 'target_guid' => 'target'],
   'captures' => ['player_guid' => 'player'],
   'matches'  => ['player_guid' => 'player'],
+  'results'  => ['player_guid' => 'player'],
 ];
 
 function usage(): never {

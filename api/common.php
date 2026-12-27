@@ -221,6 +221,14 @@ function product_name(?string $value): string {
 }
 
 /**
+ * @brief Returns the product that a server's game module, its `gameName`, belongs to. Every module that is not
+ * Aces's is one of Quetoo's, or a mod of it.
+ */
+function game_product(string $game): string {
+  return $game === 'aces' ? 'aces' : DEFAULT_PRODUCT;
+}
+
+/**
  * @brief Reads the `X-Quetoo-Product` header, by which a dedicated server names the product that its game
  * module belongs to, e.g. "quetoo" or "aces".
  */

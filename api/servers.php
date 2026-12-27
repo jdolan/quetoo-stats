@@ -9,6 +9,8 @@
  * All status queries are fired in a single UDP burst then collected via
  * socket_select() for up to 500 ms — no threads needed.
  *
+ * ?product= names the product whose servers to list, "quetoo" (the default) or "aces".
+ *
  * Response:
  * [
  *   {
@@ -200,10 +202,12 @@ $dir      = ($_GET['dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 $registered = get_registered_servers();
 $statuses   = query_all_server_statuses($registered);
 
+$product = product_name($_GET['product'] ?? null);
+
 $result = [];
 foreach ($registered as $s) {
   $key = "{$s['ip']}:{$s['port']}";
-  if (!isset($statuses[$key])) {
+  if (!isset($statuses[$key]) || game_product($statuses[$key]['game']) !== $product) {
     continue;
   }
   $result[] = array_merge(['ip' => $s['ip'], 'port' => $s['port']], $statuses[$key]);

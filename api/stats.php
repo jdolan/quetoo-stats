@@ -2,7 +2,9 @@
 /**
  * GET /api/stats
  *
- * Global leaderboard — counts frags grouped by player GUID, ordered by frags desc.
+ * Global leaderboard — each player with a frag or a result, by the points of their matches
+ * and then by their frags. A product that posts no results, as Quetoo posts none, has no
+ * points, and so is ordered by frags.
  *
  * Query parameters:
  *   product string   The product whose events to count (default "quetoo"); "aces" is the
@@ -17,6 +19,12 @@
  *                    1 = include all (human-vs-bot and human-vs-human)
  *   server  string   Filter by server hostname (e.g. "giblets.quetoo.org")
  *   limit   int      Max rows to return (default 25, max 200)
+ *   sort    string   Leaderboard only: "rank" (default), "points", "objectives", "frags", "assists",
+ *                    "deaths", "kd", "captures", "time_played" or "name"
+ *   dir     string   "desc" (default) or "asc"
+ *
+ * A result has no weapon, and says nothing of who the points were scored against. So weapon and
+ * mod leave results out, and ai does not narrow points.
  *
  * GET /api/stats/<guid>
  *
@@ -119,11 +127,12 @@ function build_kill_filters(array $get, string $prefix = ''): array {
 
 /**
  * Returns a WHERE fragment and params that exclude suppressed player names
- * from the attacker side of a frags query (e.g. attacker != 'newbie').
+ * from the attacker side of a frags query (e.g. attacker != 'newbie'), or from
+ * another table's name column.
  *
  * @param string $prefix  PDO parameter prefix to avoid collisions in merged queries.
  */
-function build_suppress_filter(string $prefix = ''): array {
+function build_suppress_filter(string $prefix = '', string $column = 'attacker'): array {
   $names = defined('LEADERBOARD_SUPPRESS_NAMES') ? LEADERBOARD_SUPPRESS_NAMES : [];
   if (empty($names)) {
     return [[], []];
@@ -135,7 +144,7 @@ function build_suppress_filter(string $prefix = ''): array {
     $placeholders[]      = $key;
     $params[$key]        = $name;
   }
-  return [['attacker NOT IN (' . implode(', ', $placeholders) . ')'], $params];
+  return [[$column . ' NOT IN (' . implode(', ', $placeholders) . ')'], $params];
 }
 
 /**
@@ -151,6 +160,9 @@ function player_names_sql(): string {
       UNION ALL
       SELECT target_guid AS guid, target AS name, ts, id
       FROM frags
+      UNION ALL
+      SELECT player_guid AS guid, player AS name, ts, id
+      FROM results
     ) observed_names
     GROUP BY guid
   ";
@@ -184,10 +196,10 @@ function limit_param(array $get): int {
 }
 
 /**
- * Filters for the captures table. Supports level, server, date range, and
- * match_id — but not weapon/mod/ai, which are frag-specific.
+ * Filters that every table but frags takes: product, level, server, date range, and
+ * match_id — but not weapon/mod, which are frag-specific.
  */
-function build_capture_filters(array $get, string $prefix = ''): array {
+function build_event_filters(array $get, string $prefix = ''): array {
   $get    = apply_default_date_window($get);
   $where  = ["product = :{$prefix}product"];
   $params = [":{$prefix}product" => product_name($get['product'] ?? null)];
@@ -220,12 +232,75 @@ function build_capture_filters(array $get, string $prefix = ''): array {
     $params[":$k"] = (int) strtotime($get['to'] . ' 23:59:59');
   }
 
+  return [$where, $params];
+}
+
+/**
+ * Filters for the captures table.
+ */
+function build_capture_filters(array $get, string $prefix = ''): array {
+  [$where, $params] = build_event_filters($get, $prefix);
+
   $ai = isset($get['ai']) ? (int) $get['ai'] : 0;
   if ($ai === 0) {
     $where[] = 'player_ai = 0';
   }
 
   return [$where, $params];
+}
+
+/**
+ * True if the query is of one weapon or means of death, which no result knows of.
+ */
+function is_weapon_query(array $get): bool {
+  return !empty($get['weapon']) || (isset($get['mod']) && $get['mod'] !== '');
+}
+
+/**
+ * Filters for the results table, with the suppressed names excluded.
+ */
+function build_result_filters(array $get, string $prefix): array {
+  [$where, $params] = build_event_filters($get, $prefix);
+  [$suppress_where, $suppress_params] = build_suppress_filter($prefix, 'player');
+
+  if (is_weapon_query($get)) {
+    $where[] = 'FALSE';
+  }
+
+  return [array_merge($where, $suppress_where), array_merge($params, $suppress_params)];
+}
+
+/**
+ * Returns a subquery of each player with a frag or a result, with their totals and their rank: by points,
+ * and then by frags. `deaths` and `duration` are the results' own, and NULL for a player without any.
+ *
+ * @param string $kills_base   The WHERE clause of the frags to count.
+ * @param string $results_base The WHERE clause of the results to add up.
+ */
+function ranked_players_sql(string $kills_base, string $results_base): string {
+  return "
+    SELECT guid,
+           CAST(SUM(frags) AS SIGNED)      AS frags,
+           CAST(SUM(points) AS SIGNED)     AS points,
+           CAST(SUM(objectives) AS SIGNED) AS objectives,
+           CAST(SUM(assists) AS SIGNED)    AS assists,
+           CAST(SUM(deaths) AS SIGNED)     AS deaths,
+           CAST(SUM(duration) AS SIGNED)   AS duration,
+           ROW_NUMBER() OVER (ORDER BY SUM(points) DESC, SUM(frags) DESC, guid ASC) AS rank
+    FROM (
+      SELECT attacker_guid AS guid, COUNT(*) AS frags, 0 AS points, 0 AS objectives, 0 AS assists,
+             NULL AS deaths, NULL AS duration
+      FROM frags
+      $kills_base
+      GROUP BY attacker_guid
+      UNION ALL
+      SELECT player_guid, 0, SUM(points), SUM(objectives), SUM(assists), SUM(deaths), SUM(duration)
+      FROM results
+      $results_base
+      GROUP BY player_guid
+    ) totals
+    GROUP BY guid
+  ";
 }
 
 // ------------------------------------------------------------------
@@ -256,8 +331,15 @@ function global_leaderboard(PDO $pdo, array $get): void {
 
   [$deaths_where, $deaths_params] = build_filters($get, 'attacker', 'd_', 'target');
   [$cap_where, $cap_params]       = build_capture_filters($get, 'c_');
+  [$result_where, $result_params] = build_result_filters($get, 'r_');
   $limit = limit_param($get);
 
+  // A result counts every death, a crash that was no one's doing too; but it does not say who
+  // caused one, so where the deaths are of one weapon, or by humans alone, they are the frags'.
+  $every_death = !is_weapon_query($get) && (int) ($get['ai'] ?? 0) !== 0;
+  $deaths_expr = $every_death ? 'COALESCE(k.deaths, d.deaths, 0)' : 'COALESCE(d.deaths, 0)';
+
+  $results_base = 'WHERE ' . implode(' AND ', $result_where);
   $kills_base  = $kills_where  ? ('WHERE ' . implode(' AND ', $kills_where))  : '';
   $deaths_base = $deaths_where ? ('WHERE ' . implode(' AND ', $deaths_where)) : '';
   $cap_base    = $cap_where    ? ('WHERE ' . implode(' AND ', $cap_where))    : '';
@@ -271,21 +353,18 @@ function global_leaderboard(PDO $pdo, array $get): void {
   }
 
   // Validate sort/dir — injected literally into SQL so must be whitelisted.
-  $valid_sorts = ['frags', 'deaths', 'kd', 'captures', 'time_played', 'name'];
-  $sort = isset($get['sort']) && in_array($get['sort'], $valid_sorts, true) ? $get['sort'] : 'frags';
+  $valid_sorts = ['points', 'objectives', 'frags', 'assists', 'deaths', 'kd', 'captures', 'time_played', 'name'];
+  $sort = isset($get['sort']) && in_array($get['sort'], $valid_sorts, true) ? $get['sort'] : 'rank';
   $dir  = isset($get['dir'])  && $get['dir'] === 'asc' ? 'ASC' : 'DESC';
 
   $order_expr = match($sort) {
-    'deaths'     => "deaths $dir, rank ASC",
-    'kd'         => "CASE WHEN deaths = 0 THEN frags ELSE frags / deaths END $dir, rank ASC",
-    'captures'   => "captures $dir, rank ASC",
-    'time_played'=> "time_played $dir, rank ASC",
-    'name'       => "name $dir, rank ASC",
-    default      => 'rank ' . ($dir === 'ASC' ? 'DESC' : 'ASC'),
+    'rank'  => 'rank ' . ($dir === 'ASC' ? 'DESC' : 'ASC'),
+    'kd'    => "CASE WHEN deaths = 0 THEN frags ELSE frags / deaths END $dir, rank ASC",
+    default => "$sort $dir, rank ASC",
   };
 
-  // Single unified query: kills LEFT JOIN deaths LEFT JOIN captures LEFT JOIN frag-derived time.
-  // Rank is calculated from global frag position before any name filter is applied.
+  // Single unified query: the ranked players LEFT JOIN deaths LEFT JOIN captures LEFT JOIN frag-derived time.
+  // Rank is calculated from global position before any name filter is applied.
   // Suicides excluded from kills via build_kill_filters; deaths include them.
   $stmt = $pdo->prepare("
     SELECT *
@@ -293,16 +372,16 @@ function global_leaderboard(PDO $pdo, array $get): void {
       SELECT
         k.guid,
         n.name,
+        k.points,
+        k.objectives,
         k.frags,
-        COALESCE(d.deaths, 0)      AS deaths,
-        COALESCE(c.captures, 0)    AS captures,
-        COALESCE(t.time_played, 0) AS time_played,
-        ROW_NUMBER() OVER (ORDER BY k.frags DESC, k.guid ASC) AS rank
+        k.assists,
+        $deaths_expr AS deaths,
+        COALESCE(c.captures, 0) AS captures,
+        COALESCE(k.duration, t.time_played, 0) AS time_played,
+        k.rank
       FROM (
-        SELECT attacker_guid AS guid, COUNT(*) AS frags
-        FROM frags
-        $kills_base
-        GROUP BY attacker_guid
+        " . ranked_players_sql($kills_base, $results_base) . "
       ) k
       LEFT JOIN (
         " . player_names_sql() . "
@@ -328,7 +407,7 @@ function global_leaderboard(PDO $pdo, array $get): void {
     LIMIT $limit
   ");
   $time_params = [':t_product' => product_name($get['product'] ?? null)];
-  $stmt->execute(array_merge($kills_params, $deaths_params, $cap_params, $time_params, $name_params));
+  $stmt->execute(array_merge($kills_params, $result_params, $deaths_params, $cap_params, $time_params, $name_params));
   echo json_encode($stmt->fetchAll());
 }
 
@@ -443,27 +522,24 @@ function player_stats(PDO $pdo, string $guid, array $get): void {
   $stmt->execute([':guid' => $guid, ':t_product' => product_name($get['product'] ?? null)]);
   $time_played = (int) $stmt->fetchColumn();
 
-  // Rank: consistent with leaderboard — suicides excluded from kill counts,
+  // Rank and points: consistent with leaderboard — suicides excluded from kill counts,
   // and suppressed names excluded so rank reflects leaderboard position.
   [$rank_where, $rank_params]           = build_kill_filters($get);
-  [$rank_suppress_where, $rank_suppress_params] = build_suppress_filter('r_');
+  [$rank_suppress_where, $rank_suppress_params] = build_suppress_filter('k_');
+  [$result_where, $result_params]       = build_result_filters($get, 'r_');
   $rank_where  = array_merge($rank_where, $rank_suppress_where);
-  $rank_params = array_merge($rank_params, $rank_suppress_params);
-  $rank_base = $rank_where ? ('WHERE ' . implode(' AND ', $rank_where)) : '';
+  $rank_params = array_merge($rank_params, $rank_suppress_params, $result_params);
+  $rank_base    = 'WHERE ' . implode(' AND ', $rank_where);
+  $results_base = 'WHERE ' . implode(' AND ', $result_where);
   $rank_stmt = $pdo->prepare("
-    SELECT ranked.rank FROM (
-      SELECT attacker_guid AS guid,
-             ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, attacker_guid ASC) AS rank
-      FROM frags
-      $rank_base
-      GROUP BY attacker_guid
+    SELECT ranked.* FROM (
+      " . ranked_players_sql($rank_base, $results_base) . "
     ) ranked
     WHERE ranked.guid = :rank_guid
   ");
   $rank_params[':rank_guid'] = $guid;
   $rank_stmt->execute($rank_params);
-  $rank_row = $rank_stmt->fetch();
-  $rank = $rank_row ? (int) $rank_row['rank'] : null;
+  $ranked = $rank_stmt->fetch() ?: [];
 
   // Total deaths (includes suicides)
   $stmt = $pdo->prepare("
@@ -523,10 +599,13 @@ function player_stats(PDO $pdo, string $guid, array $get): void {
 
   echo json_encode([
     'guid'               => $guid,
-    'rank'               => $rank,
+    'rank'               => $ranked['rank'] ?? null,
+    'points'             => $ranked['points'] ?? 0,
+    'objectives'         => $ranked['objectives'] ?? 0,
     'frags'              => (int) $totals['frags'],
-    'deaths'             => $deaths_total,
-    'time_played'        => $time_played,
+    'assists'            => $ranked['assists'] ?? 0,
+    'deaths'             => $ranked['deaths'] ?? $deaths_total,
+    'time_played'        => $ranked['duration'] ?? $time_played,
     'captures'           => $captures_total,
     'nemesis'            => $nemesis,
     'aliases'            => $aliases,

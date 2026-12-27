@@ -87,15 +87,29 @@ identifies a person. Do not offer a deletion path that cannot be honoured.
 
 `product` says whose event a row is: `quetoo`, or `aces` for Aces: Wind in the Wires, which posts
 through the same game code. `mod` is an enum of the product's own game module, and `weapon` a name
-of its own, so the same `mod` means a different death in each. A query on `frags`, `captures` or
-`matches` that leaves `product` out adds the two together without an error, and reads as plausible.
-`build_filters()` and `build_capture_filters()` put it in first; a query written without them MUST
+of its own, so the same `mod` means a different death in each. A query on `frags`, `captures`,
+`matches` or `results` that leaves `product` out adds the two together without an error, and reads as plausible.
+`build_filters()` and `build_event_filters()` put it in first; a query written without them MUST
 name it itself. The one exception is `player_names_sql()`: a player has one name, whichever they
 play.
 
 A server names its product in the `X-Quetoo-Product` header, and a request asks for one with
 `?product=`. Either without one means `quetoo`, as every server and client older than the header
 is Quetoo's.
+
+A client names its product in its session's `product` field, by the same rule. `/analytics` adds the products
+together unless `?product=` names one, as one machine may run both.
+
+### Points come from results, and only a product that posts them has any
+
+A frag says who shot down whom. A `results` row is a human player's line of a match's scoreboard, and
+is where points, objective points, assists and Aces's deaths and flight time come from. The
+leaderboard ranks by points and then by frags, with no test of the product: Quetoo posts no results,
+so all of its points are 0 and it ranks by frags. Post results for Quetoo, and its leaderboard
+changes its order.
+
+`results.frags` and `frags` rows do not add up to one another, and MUST NOT be summed: the first is net
+of team kills. The leaderboard's `frags` are always counted from `frags`.
 
 ### Suicides count as deaths, not as kills
 
@@ -106,7 +120,7 @@ means.
 
 ### Rank is global, and is computed before the name filter
 
-`ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, attacker_guid ASC)` runs over the whole dataset. A
+`ROW_NUMBER() OVER (...)` in `ranked_players_sql()` runs over the whole dataset. A
 player who is found by a name search still reports their global position. Moving the window function
 after the filter would renumber the result set, which reads as a plausible simplification and is
 wrong.
@@ -122,8 +136,8 @@ Servers upgrade on their own schedule, so a key read here SHOULD fall back to th
 
 ## Constraints that live outside the code
 
-- **Ingest is authenticated by the master server, not by a secret.** `POST /api/frags` and
-  `POST /api/captures` accept a request only from an IP the Quetoo master at UDP
+- **Ingest is authenticated by the master server, not by a secret.** `POST /api/frags`,
+  `POST /api/captures` and `POST /api/results` accept a request only from an IP the Quetoo master at UDP
   `giblets.quetoo.org:1996` currently lists. There is no API key. A server that the master does not
   know cannot report, and a master outage stops ingest.
 - **The master list and the per-server info strings are cached in `/tmp`.** See `CACHE_TTL` and

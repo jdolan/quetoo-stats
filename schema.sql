@@ -62,6 +62,38 @@ CREATE TABLE IF NOT EXISTS captures (
   INDEX idx_product_time (product, `time`)
 ) ENGINE=InnoDB;
 
+-- One row per human player per match: their line of the scoreboard as the match
+-- ended, or as they left it. A product whose matches are played for points
+-- posts these, and is ranked by them; one that posts none is ranked by frags.
+-- `points` and `frags` may be negative, as a team kill costs both. `duration`
+-- is the seconds that the player was in play.
+CREATE TABLE IF NOT EXISTS results (
+  id              BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  ts              TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  match_id        CHAR(36)             NULL,
+  server_ip       VARCHAR(45)          NULL,
+  server_port     SMALLINT UNSIGNED    NULL,
+  server_hostname VARCHAR(255)         NULL,
+  product         VARCHAR(32)      NOT NULL DEFAULT 'quetoo',
+  level           VARCHAR(64)      NOT NULL,
+  player          VARCHAR(64)      NOT NULL,
+  player_guid     CHAR(64)         NOT NULL,
+  team            VARCHAR(64)          NULL,
+  points          INT              NOT NULL DEFAULT 0,
+  objectives      INT              NOT NULL DEFAULT 0,
+  frags           INT              NOT NULL DEFAULT 0,
+  assists         INT              NOT NULL DEFAULT 0,
+  deaths          INT              NOT NULL DEFAULT 0,
+  duration        INT UNSIGNED     NOT NULL DEFAULT 0,
+  `time`          INT UNSIGNED         NULL,
+
+  PRIMARY KEY (id),
+  INDEX idx_match_id     (match_id),
+  INDEX idx_player_guid  (player_guid),
+  INDEX idx_ts           (ts),
+  INDEX idx_product_time (product, `time`)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS matches (
   id              BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
   ts              TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -100,6 +132,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   session_id       CHAR(36)          NOT NULL,
   token            CHAR(64)          NOT NULL,
   date             DATE              NOT NULL,
+  product          VARCHAR(32)       NOT NULL DEFAULT 'quetoo',
   version          VARCHAR(64)           NULL,
   build            VARCHAR(64)           NULL,
   build_number     VARCHAR(32)           NULL,

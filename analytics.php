@@ -3,7 +3,8 @@
  * GET /analytics
  *
  * Password-protected dashboard over the sessions table. Read only, no
- * parameters, no external assets. Protected by HTTP basic auth in .htaccess,
+ * external assets. ?product= shows one product's sessions alone, as "quetoo"
+ * or "aces"; without it, every product's are counted together. Protected by HTTP basic auth in .htaccess,
  * against an AuthUserFile outside the document root.
  *
  * A note on what "players" means here, because it is easy to report wrongly.
@@ -16,8 +17,14 @@
  */
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/api/common.php';
 
 $pdo = db_connect();
+
+// What every query below but the list of products reads from.
+$product  = empty($_GET['product']) ? null : product_name((string) $_GET['product']);
+$sessions = $product === null ? 'sessions'
+          : '(SELECT * FROM sessions WHERE product = ' . $pdo->quote($product) . ') AS sessions';
 
 /**
  * Runs a query and returns all rows.
@@ -50,16 +57,16 @@ function h(?string $value): string {
 }
 
 $today = rows($pdo, "SELECT COUNT(DISTINCT token) AS players, COUNT(*) AS sessions
-                       FROM sessions WHERE date = UTC_DATE()")[0];
+                       FROM $sessions WHERE date = UTC_DATE()")[0];
 
 $totals = rows($pdo, "SELECT COUNT(*) AS sessions, COUNT(DISTINCT date) AS days,
                              MIN(date) AS first_day
-                        FROM sessions")[0];
+                        FROM $sessions")[0];
 
 $last30 = rows($pdo, "SELECT COUNT(*) AS sessions, SUM(players) AS player_days,
                              AVG(players) AS avg_players
                         FROM (SELECT date, COUNT(DISTINCT token) AS players, COUNT(*) AS n
-                                FROM sessions WHERE date > UTC_DATE() - INTERVAL 30 DAY
+                                FROM $sessions WHERE date > UTC_DATE() - INTERVAL 30 DAY
                                GROUP BY date) d")[0];
 
 $daily = rows($pdo, "SELECT date,
@@ -68,38 +75,41 @@ $daily = rows($pdo, "SELECT date,
                             AVG(duration) AS avg_duration,
                             MAX(duration) AS max_duration,
                             AVG(maps) AS avg_maps
-                       FROM sessions
+                       FROM $sessions
                       WHERE date > UTC_DATE() - INTERVAL 30 DAY
                    GROUP BY date
                    ORDER BY date DESC");
 
 $median = rows($pdo, "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY duration) OVER () AS p50
-                        FROM sessions WHERE duration IS NOT NULL
+                        FROM $sessions WHERE duration IS NOT NULL
                           AND date > UTC_DATE() - INTERVAL 30 DAY LIMIT 1");
 
 /**
  * Breakdowns share a shape: one column, counted over the last 30 days.
  */
-function breakdown(PDO $pdo, string $column): array {
+function breakdown(PDO $pdo, string $sessions, string $column): array {
   return rows($pdo, "SELECT COALESCE(`$column`, 'unknown') AS value, COUNT(*) AS sessions
-                       FROM sessions
+                       FROM $sessions
                       WHERE date > UTC_DATE() - INTERVAL 30 DAY
                    GROUP BY value ORDER BY sessions DESC, value LIMIT 25");
 }
 
+$products = breakdown($pdo, 'sessions', 'product');
+
 $breakdowns = [
-  'Version'   => breakdown($pdo, 'version'),
-  'Platform'  => breakdown($pdo, 'platform'),
-  'GPU'       => breakdown($pdo, 'device'),
-  'Backend'   => breakdown($pdo, 'renderer'),
-  'Build'     => breakdown($pdo, 'build'),
+  'Product'   => $products,
+  'Version'   => breakdown($pdo, $sessions, 'version'),
+  'Platform'  => breakdown($pdo, $sessions, 'platform'),
+  'GPU'       => breakdown($pdo, $sessions, 'device'),
+  'Backend'   => breakdown($pdo, $sessions, 'renderer'),
+  'Build'     => breakdown($pdo, $sessions, 'build'),
 ];
 
 // CPU cores and memory are ordinal, so they read as a scale rather than a
 // league table. Order them by the value, not by the count.
 $breakdowns['CPU cores'] = rows($pdo, "SELECT COALESCE(CAST(cpu_cores AS CHAR), 'unknown') AS value,
                                               COUNT(*) AS sessions
-                                         FROM sessions
+                                         FROM $sessions
                                         WHERE date > UTC_DATE() - INTERVAL 30 DAY
                                      GROUP BY value ORDER BY cpu_cores IS NULL, cpu_cores");
 
@@ -112,7 +122,7 @@ $breakdowns['Memory'] = rows($pdo, "SELECT CASE
                                           END AS value,
                                           COUNT(*) AS sessions,
                                           MIN(COALESCE(system_ram_mb, 0)) AS sort_key
-                                     FROM sessions
+                                     FROM $sessions
                                     WHERE date > UTC_DATE() - INTERVAL 30 DAY
                                  GROUP BY value
                                  ORDER BY system_ram_mb IS NULL, sort_key");
@@ -134,7 +144,7 @@ $breakdowns['Memory'] = rows($pdo, "SELECT CASE
  * up to one chunk. That is bounded and harmless at this resolution.
  */
 $spans = rows($pdo, "SELECT UNIX_TIMESTAMP(ts) AS started, duration
-                       FROM sessions
+                       FROM $sessions
                       WHERE duration > 0 AND ts > UTC_TIMESTAMP() - INTERVAL 30 DAY");
 
 $byHour = array_fill(0, 24, 0);
@@ -177,6 +187,7 @@ foreach ($daily as $d) {
          margin:0; padding:24px; }
   main { max-width:1000px; margin:0 auto; }
   h1 { font-size:18px; margin:0 0 4px; }
+  a { color:var(--fg); margin-right:12px; }
   h2 { font-size:14px; margin:32px 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
   p.note { color:var(--dim); margin:0 0 24px; max-width:70ch; }
   table { border-collapse:collapse; width:100%; margin-bottom:8px; }
@@ -201,7 +212,13 @@ foreach ($daily as $d) {
 <body>
 <main>
 
-<h1>Quetoo analytics</h1>
+<h1>Quetoo analytics<?= $product === null ? '' : ': ' . h($product) ?></h1>
+<p>
+  <a href="?">all</a>
+<?php foreach ($products as $p): ?>
+  <a href="?product=<?= h(urlencode($p['value'])) ?>"><?= h($p['value']) ?></a>
+<?php endforeach; ?>
+</p>
 <p class="note">
   The client token changes for every player every day, so a player count is only
   meaningful within a single day. Over a range these are <em>player-days</em>, not

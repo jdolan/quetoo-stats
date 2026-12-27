@@ -24,6 +24,7 @@
  *   "event":       "start",
  *   "token":       "b1946ac92492d2347c6235b4d2611184",
  *   "sessionId":   "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+ *   "product":     "quetoo",
  *   "version":     "v1.0.108",
  *   "build":       "arm64-apple-darwin",
  *   "buildNumber": "1234",
@@ -168,16 +169,17 @@ rate_limit($pdo);
 try {
   if ($event === 'start') {
     $stmt = $pdo->prepare(
-      'INSERT INTO sessions (session_id, token, date, version, build, build_number, platform, device, vendor, renderer, cpu_cores, system_ram_mb)
-       VALUES (:session_id, :token, UTC_DATE(), :version, :build, :build_number, :platform, :device, :vendor, :renderer, :cpu_cores, :system_ram_mb)
+      'INSERT INTO sessions (session_id, token, date, product, version, build, build_number, platform, device, vendor, renderer, cpu_cores, system_ram_mb)
+       VALUES (:session_id, :token, UTC_DATE(), :product, :version, :build, :build_number, :platform, :device, :vendor, :renderer, :cpu_cores, :system_ram_mb)
        ON DUPLICATE KEY UPDATE
-         version = VALUES(version), build = VALUES(build), build_number = VALUES(build_number),
+         product = VALUES(product), version = VALUES(version), build = VALUES(build), build_number = VALUES(build_number),
          platform = VALUES(platform), device = VALUES(device), vendor = VALUES(vendor),
          renderer = VALUES(renderer), cpu_cores = VALUES(cpu_cores), system_ram_mb = VALUES(system_ram_mb)'
     );
     $stmt->execute([
       ':session_id'    => $session_id,
       ':token'         => hash_token($token),
+      ':product'       => product_name(truncated($body, 'product', 32)),
       ':version'       => truncated($body, 'version', 64),
       ':build'         => truncated($body, 'build', 64),
       ':build_number'  => truncated($body, 'build_number', 32),
