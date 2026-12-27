@@ -20,6 +20,7 @@
  *     "map":         "dm_quetoo",
  *     "scenario":    "",
  *     "game":        "default",
+ *     "product":     "quetoo",
  *     "gameplay":    "deathmatch",
  *     "num_clients": 3,
  *     "max_clients": 16,
@@ -110,6 +111,7 @@ function parse_status_response(string $response, string $fallback_ip): ?array {
   $scenario    = $info['sv_scenario']    ?? '';
   $gameplay    = $info['g_gameplay']     ?? '';
   $game        = $info['gameName']       ?? '';
+  $product     = product_name($info['product'] ?? null);
   $num_clients = count($players);
   // servers before v1.0.106 send this key as sv_max_clients
   $max_clients = (int)($info['sv_maxClients'] ?? $info['sv_max_clients'] ?? 0);
@@ -119,6 +121,7 @@ function parse_status_response(string $response, string $fallback_ip): ?array {
     'map'         => $map,
     'scenario'    => $scenario,
     'game'        => $game,
+    'product'     => $product,
     'gameplay'    => $gameplay,
     'num_clients' => $num_clients,
     'bots'        => $bots,
@@ -207,7 +210,7 @@ $product = product_name($_GET['product'] ?? null);
 $result = [];
 foreach ($registered as $s) {
   $key = "{$s['ip']}:{$s['port']}";
-  if (!isset($statuses[$key]) || game_product($statuses[$key]['game']) !== $product) {
+  if (!isset($statuses[$key]) || $statuses[$key]['product'] !== $product) {
     continue;
   }
   $result[] = array_merge(['ip' => $s['ip'], 'port' => $s['port']], $statuses[$key]);

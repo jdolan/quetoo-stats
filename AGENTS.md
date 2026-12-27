@@ -138,8 +138,9 @@ Servers upgrade on their own schedule, so a key read here SHOULD fall back to th
 
 - **Ingest is authenticated by the master server, not by a secret.** `POST /api/frags`,
   `POST /api/captures` and `POST /api/results` accept a request only from an IP the Quetoo master at UDP
-  `giblets.quetoo.org:1996` currently lists. There is no API key. A server that the master does not
-  know cannot report, and a master outage stops ingest.
+  `giblets.quetoo.org:1996` currently lists. The master lists only the product that a query names, so it
+  is asked for each of `PRODUCTS`, and a product missing from there cannot report. There is no API key. A
+  server that the master does not know cannot report, and a master outage stops ingest.
 - **The master list and the per-server info strings are cached in `/tmp`.** See `CACHE_TTL` and
   `INFO_CACHE_TTL` in `api/common.php`. A test that expects an immediate effect from a server
   joining or leaving MUST account for the TTL, or delete the cache file.

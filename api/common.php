@@ -12,7 +12,7 @@
 
 define('MASTER_HOST',  'giblets.quetoo.org');
 define('MASTER_PORT',  1996);
-define('MASTER_QUERY', "\xFF\xFF\xFF\xFFgetservers");
+define('MASTER_QUERY', "\xFF\xFF\xFF\xFFgetservers "); // and the product
 define('MASTER_REPLY', "\xFF\xFF\xFF\xFFservers ");
 define('CACHE_FILE',   '/tmp/quetoo_servers.json');
 define('CACHE_TTL',    60);   // seconds — master list
@@ -21,9 +21,25 @@ define('INFO_CACHE_FILE', '/tmp/quetoo_server_info.json');
 define('INFO_CACHE_TTL',  300); // seconds — per-server info strings
 
 /**
- * @brief Query the master server and return an array of ['ip', 'port'] pairs.
+ * @brief Query the master server for each product's servers and return an array of ['ip', 'port'] pairs.
+ *
+ * The master lists only the servers of the product that a query names. One from before products were named
+ * answers either query with every server, so that a server may be listed twice, and is kept once.
  */
 function query_master_servers(): array {
+  $servers = [];
+  foreach (PRODUCTS as $product) {
+    foreach (query_master_product($product) as $s) {
+      $servers["{$s['ip']}:{$s['port']}"] = $s;
+    }
+  }
+  return array_values($servers);
+}
+
+/**
+ * @brief Query the master server for one product's servers.
+ */
+function query_master_product(string $product): array {
   $sock = @socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
   if ($sock === false) {
     error_log('quetoo-stats: socket_create failed: ' . socket_strerror(socket_last_error()));
@@ -32,7 +48,8 @@ function query_master_servers(): array {
 
   socket_set_option($sock, SOL_SOCKET, SO_RCVTIMEO, ['sec' => 2, 'usec' => 0]);
 
-  if (@socket_sendto($sock, MASTER_QUERY, strlen(MASTER_QUERY), 0, MASTER_HOST, MASTER_PORT) === false) {
+  $query = MASTER_QUERY . $product;
+  if (@socket_sendto($sock, $query, strlen($query), 0, MASTER_HOST, MASTER_PORT) === false) {
     error_log('quetoo-stats: socket_sendto failed: ' . socket_strerror(socket_last_error($sock)));
     socket_close($sock);
     return [];
@@ -212,20 +229,17 @@ function reported_hostname(): ?string {
 define('DEFAULT_PRODUCT', 'quetoo');
 
 /**
+ * @brief The products whose servers may post their matches, and are listed.
+ */
+define('PRODUCTS', [DEFAULT_PRODUCT, 'aces']);
+
+/**
  * @brief Returns a product's name as it is stored and compared: lowercase letters, digits, hyphens and
  * underscores, 32 at most. Anything else is the default product's.
  */
 function product_name(?string $value): string {
   $value = strtolower(trim((string) $value));
   return preg_match('/^[a-z0-9_-]{1,32}$/', $value) ? $value : DEFAULT_PRODUCT;
-}
-
-/**
- * @brief Returns the product that a server's game module, its `gameName`, belongs to. Every module that is not
- * Aces's is one of Quetoo's, or a mod of it.
- */
-function game_product(string $game): string {
-  return $game === 'aces' ? 'aces' : DEFAULT_PRODUCT;
 }
 
 /**
